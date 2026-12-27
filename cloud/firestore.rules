@@ -1,0 +1,39 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function member() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function admin() {
+      return member() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function payload(maximum) {
+      return request.resource.data.keys().hasOnly(['payload']) &&
+             request.resource.data.payload is string &&
+             request.resource.data.payload.size() <= maximum;
+    }
+    // Maintained from the Firebase console only. Neither registration nor an email address grants a role.
+    match /admins/{uid} {
+      allow get: if member() && uid == request.auth.uid;
+    }
+    match /users/{uid} {
+      allow get, delete: if member() && request.auth.uid == uid;
+      allow create, update: if member() && request.auth.uid == uid && payload(850000);
+    }
+    match /public/feed {
+      allow get: if true;
+      allow create, update: if admin() && payload(700000);
+    }
+    match /reports/{report} {
+      allow create: if member() && request.resource.data.keys().hasOnly(['uid','payload','at']) &&
+          request.resource.data.uid == request.auth.uid &&
+          request.resource.data.payload is string && request.resource.data.payload.size() <= 1600 &&
+          request.resource.data.at == request.time &&
+          report.matches('^[0-9a-f]{64}$');
+      allow list, get, delete: if admin();
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

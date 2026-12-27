@@ -1,0 +1,14 @@
+Кадр 5.0.0
+AndroidX and Media3 1.5.1 © The Android Open Source Project and contributors.
+Guava 33.3.1-android and failureaccess © Google LLC.
+Kotlin stdlib © JetBrains s.r.o. and contributors.
+Licensed under the Apache License, Version 2.0. See Apache-2.0.txt.
+https://github.com/androidx/media
+https://github.com/google/guava
+https://github.com/JetBrains/kotlin
+
+TV listings, selected ratings, descriptions and schedule © TVmaze contributors.
+https://www.tvmaze.com/api
+https://creativecommons.org/licenses/by-sa/4.0/
+The adapted TVmaze metadata (shows.bin, plots and TVmaze data in the catalog) is distributed under CC BY-SA 4.0. Changes include translation of genres, abridgment of summaries, filtering, indexing and title aliases. Each show links to its TVmaze record. Artwork belongs to its respective rights holders.
+Film metadata, artwork and media credits are listed in the catalog and the source README.

@@ -1,0 +1,148 @@
+<!doctype html><html lang="ru"><head>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.youtube.com https://s.ytimg.com https://vk.com; style-src 'unsafe-inline'; frame-src https://kodikplayer.com https://rutube.ru https://vk.com https://vkvideo.ru https://www.youtube.com; connect-src https://www.youtube.com https://vk.com; img-src https: data:; base-uri 'none'; form-action 'none'">
+<style>html,body,#video,iframe{border:0;margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000}</style></head>
+<body><div id="video"></div>
+<script>
+'use strict';
+(function(){
+  var c=__CONFIG__, rt=c.kind==='rt', kodik=c.kind==='kodik', yt=c.kind==='yt', frame, api, origin, resumed=false;
+  var s={ready:false,state:'loading',t:0,len:0,error:false,ad:false,title:'',moved:false};
+  function num(v){return typeof v!=='boolean' && Number.isFinite(+v)&&+v>=0&&+v<=604800?+v:0}
+  function length(v){if(!s.ad&&num(v)>0)s.len=num(v)}
+  function at(v){
+    if(s.ad||!num(v))return;
+    if(s.t!==+v){s.moved=true;if(s.state==='loading'||s.state==='buffering')s.state='playing'}
+    s.t=+v;
+  }
+  function send(command,data){
+    if(rt&&frame)frame.contentWindow.postMessage(JSON.stringify({type:'player:'+command,data:data||{}}),origin)
+  }
+  function kodi(method,seconds){
+    var value={method:method};
+    if(method==='seek')value.seconds=seconds;
+    frame.contentWindow.postMessage({key:'kodik_player_api',value:value},origin)
+  }
+  function play(){if(kodik)kodi('play');else if(rt)send('play');else if(api)yt?api.playVideo():api.play()}
+  function pause(){if(kodik)kodi("pause");else if(rt)send('pause');else if(api)yt?api.pauseVideo():api.pause()}
+  function jump(t){
+    if(s.ad)return;
+    t=num(t);
+    if(kodik)kodi('seek',t);else if(rt)send('setCurrentTime',{time:t});else if(api)yt?api.seekTo(t,true):api.seek(t);
+  }
+  function script(src,loaded){
+    var js=document.createElement('script');
+    js.onerror=function(){s.error=true};js.onload=loaded||null;
+    js.src=src;document.head.appendChild(js)
+  }
+  window.kadrCommand=function(cmd,value){
+    try{
+      if(cmd==='pause')pause();
+      else if(cmd==='play')play();
+      else if(cmd==='seek')jump(value);
+      else if(cmd==='quality'&&rt)send('changeQuality',{quality:value>0?String(value):'auto'});
+    }catch(e){s.error=true}
+  };
+  window.kadrReport=function(){
+    if(yt&&s.ready&&api)try{
+      var meta=api.getVideoData()||{};
+      s.title=String(meta.title||'').slice(0,200);
+      length(api.getDuration());at(api.getCurrentTime());
+    }catch(ignore){}
+    return s
+  };
+  if(yt){
+    window.onYouTubeIframeAPIReady=function(){
+      api=new YT.Player('video',{width:'100%',height:'100%',videoId:c.id,
+        playerVars:{origin:location.origin,playsinline:1,hl:'ru',autoplay:1,start:c.start,cc_lang_pref:'ru',controls:1},
+        events:{onReady:function(e){s.ready=true;e.target.playVideo()},
+        onStateChange:function(e){s.state=({0:'ended',1:'playing',2:'paused',3:'buffering'})[e.data]||'loading'},
+        onError:function(){s.error=true}}});
+    };
+    script('https://www.youtube.com/iframe_api');return;
+  }
+  frame=document.createElement('iframe');
+  frame.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';
+  frame.allowFullscreen=true;
+  frame.referrerPolicy='strict-origin-when-cross-origin';
+  origin=new URL(c.url).origin;
+  if(rt){
+    window.addEventListener('message',function(e){
+      if(e.source!==frame.contentWindow||e.origin!==origin)return;
+      var m=e.data;
+      if(typeof m==='string'){try{m=JSON.parse(m)}catch(ignore){return}}
+      if(!m||typeof m.type!=='string')return;
+      var d=m.data||{};
+      switch(m.type){
+        case 'player:ready':
+          if(!s.ready){s.ready=true;send('hideControls');play()}break;
+        case 'player:playOptionLoaded':case 'player:playOptionsLoaded':
+          var options=d.playOptions||d;
+          s.title=String(options.title||s.title||'').slice(0,200);
+          s.author=String((options.author&&options.author.name)||s.author||'').slice(0,90);
+          s.description=String(options.description||s.description||'').slice(0,800);
+          length(options.duration);
+          if(options.is_deleted===true||options.is_paid===true||options.is_hidden===true)s.error=true;
+          break;
+        case 'player:durationChange':length(d.duration);break;
+        case 'player:currentTime':at(d.time);break;
+        case 'player:playStart':s.ad=false;s.ready=true;s.state='playing';send('hideControls');break;
+        case 'player:changeState':
+          if(s.ad)break;
+          if(d.state==='stopped'&&s.len>0&&s.t>=s.len-4)s.state='ended';
+          else if(d.state==='pause')s.state='paused';
+          else if(['buffering','playing','paused'].indexOf(d.state)!==-1)s.state=d.state;
+          break;
+        case 'player:adStart':s.ad=true;break;
+        case 'player:adEnd':case 'player:adError':s.ad=false;break;
+        case 'player:rollState':s.ad=d.state==='play';break;
+        case 'player:playComplete':if(!s.ad)s.state='ended';break;
+        case 'player:error':case 'player:playError':s.error=true;break;
+      }
+    });
+  }
+  if(kodik){
+    window.addEventListener('message',function(e){
+      if(e.source!==frame.contentWindow||e.origin!==origin)return;
+      var m=e.data;
+      if(typeof m==='string'){try{m=JSON.parse(m)}catch(ignore){return}}
+      if(!m||typeof m.key!=='string')return;
+      var v=m.value;
+      switch(m.key){
+        case 'kodik_player_duration_update':
+          length(v&&v.duration||v);
+          if(!s.ready&&s.len>0){s.ready=true;play()}
+          break;
+        case 'kodik_player_time_update':case 'kodik_player_time':
+          at(v&&v.time||v);break;
+        case 'kodik_player_play':s.ready=true;s.state='playing';break;
+        case 'kodik_player_pause':s.state='paused';break;
+        case 'kodik_player_video_ended':s.state='ended';break;
+        case 'kodik_player_error':s.error=true;break;
+      }
+    });
+  }
+  frame.src=c.url;
+  document.getElementById('video').replaceWith(frame);
+  if(!rt&&!kodik){
+    script('https://vk.com/js/api/videoplayer.js',function(){
+      try{
+        api=VK.VideoPlayer(frame);
+        function read(d){
+          d=d||{};s.ready=true;length(d.duration);at(d.time);
+          if(!resumed&&!s.ad&&s.len){resumed=true;if(c.start>0)jump(c.start)}
+        }
+        api.on('inited',function(e){read(e);play()});
+        api.on('timeupdate',read);
+        ['started','resumed','paused','ended'].forEach(function(ev){
+          api.on(ev,function(d){read(d);s.state=ev==='started'||ev==='resumed'?'playing':ev});
+        });
+        api.on('error',function(){s.error=true});
+        api.on('adStarted',function(){s.ad=true});
+        api.on('adCompleted',function(){s.ad=false});
+      }catch(e){s.error=true}
+    })
+  }
+})();
+</script></body></html>

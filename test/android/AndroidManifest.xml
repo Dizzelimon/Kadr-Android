@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.kadr.probe">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <application android:label="Kadr checks"/>
+    <instrumentation android:name="app.kadr.PlayerChecks" android:targetPackage="app.kadr.preview80"/>
+    <instrumentation android:name="app.kadr.SiteCheck" android:targetPackage="app.kadr.preview80"/>
+    <instrumentation android:name="app.kadr.CatalogChecks" android:targetPackage="app.kadr.preview80"/>
+    <instrumentation android:name="app.kadr.FlicksbarChecks" android:targetPackage="app.kadr.preview80"/>
+    <instrumentation android:name="app.kadr.ChannelChecks" android:targetPackage="app.kadr.preview80"/>
+</manifest>

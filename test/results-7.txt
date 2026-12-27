@@ -1,0 +1,11 @@
+Kadr 7 passed · VK links, exact matches, mixed sources, file filters, series, IMDb RU/EN, offline state
+Audio selection, playlist and URL checks passed
+Video: 1314 RU: 1174
+JVM smoke OK: all catalog rows, RU search, auto-next, duplicate handling, importing, persistence & delete.
+Verified 112643 cards, filters, ranking, watch history, source priority, search responses and exclusions.
+Library, statuses, backup, episode completion, source rejection, TV plots, archive files and metadata filters passed
+PASS · three-way sync, separate guests & accounts, moderation, RU series, signed links excluded, all OTA records and 291 plot blocks
+Mock Android queue passed · 4 series · 335 direct entries · 327 unique links · retry, remove, offline playback URI, Wi-Fi and season import OK
+Player event simulations passed
+Timeline and ad event checks passed
+VK events, playback resumption, custom seek step and ad guard passed

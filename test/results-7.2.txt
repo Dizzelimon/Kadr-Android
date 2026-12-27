@@ -1,0 +1,69 @@
+Кадр 7.2.0-test, 16 декабря 2026 г.
+Android 9 (API 28), эмулятор AOSP x86, 540 × 960, 240 dpi, программное декодирование.
+Сценарий test/android/PlayerChecks.java выполнялся на установленном APK.
+Сеть для автопоиска отключена в тестовом профиле. Каталог загружен из APK.
+Снимки экрана в test/screens.
+
+Слёзы стали. Тест сохранил позицию 22,5 с и нажал «Продолжить» на карточке.
+Каминандес, сезон 1, серия 1. Нажатие «Смотреть» на карточке.
+Первый локальный файл отсутствует, второй содержит ту же серию с русским аудиоописанием.
+Тест проверяет, что на экране во время переключения не появляется кнопка повтора.
+При отсутствии обоих файлов проверены сообщение и видимость кнопки «Повторить».
+
+Проверены кадры декодера Media3, движение позиции, выбранный язык и ненулевой сигнал PCM.
+Проверялись фрагменты. Звук не прослушивался через динамик. Скорость эмулятора
+не отражает работу на телефоне. Доступность внешних потоков и качество перевода не проверялись.
+
+INSTRUMENTATION_RESULT: caminandes=caminandes pair=10001 url=asset:video/llama-drama.mp4 failed=1 audio=ru ms=5895 frames=52 PCM_samples=582304 peak=32571 rate=48000
+INSTRUMENTATION_RESULT: retry=OK after two failures
+INSTRUMENTATION_RESULT: tears-of-steel=tears-of-steel pair=0 url=asset:video/tears-of-steel.mp4 failed=0 audio=ru ms=26655 frames=30 PCM_samples=189416 peak=28756 rate=44100
+INSTRUMENTATION_CODE: -1
+
+Проверки JVM
+7.2 passed: sparse season, missing primary, exact backup, remembering a working source, progress restore
+7.2 passed: exact episode, missing row, no cross-season fallback, favorite studio, RU, ad flag, retries, duplicates, HTTPS, manual source
+7.1 passed: URL parsing, redirects, provider links, voice order, TV/IMDb mapping, alternate titles, guide, profile, backup, simulated translation batches
+Kadr 7 passed · VK links, exact matches, mixed sources, file filters, series, IMDb RU/EN, offline state
+Audio selection, playlist and URL checks passed
+Video: 1314 RU: 1174
+JVM smoke OK: all catalog rows, RU search, auto-next, duplicate handling, importing, persistence & delete.
+Verified 112643 cards, filters, ranking, watch history, source priority, search responses and exclusions.
+Library, statuses, backup, episode completion, source rejection, TV plots, archive files and metadata filters passed
+PASS · three-way sync, separate guests & accounts, moderation, RU series, signed links excluded, all OTA records and 291 plot blocks
+Mock Android queue passed · 4 series · 335 direct entries · 327 unique links · retry, remove, offline playback URI, Wi-Fi and season import OK
+
+Проверки APK и встроенных видео
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+package: name='app.kadr.preview80' versionCode='720' versionName='7.2.0-test' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'26'
+targetSdkVersion:'35'
+application-label:'Кадр 7.2'
+bc2980c703feacfec642d0bdb7ad0282e53e8f217a28876c3087b221dee28d0d  Kadr-7.2.0-test.apk
+Main catalogue: 112638
+Built-in KP film IDs: 32109
+Russian title records: 16708
+KP matches by index: {'imdb': 186736, 'kp': 29375, 'tv': 19757}
+tv-118 Доктор Хаус 176 177
+tv-123 Остаться в живых 25 121
+tv-169 Во все тяжкие 62 62
+tv-216 Рик и Морти 91 91
+tv-269 Острые козырьки 36 36
+tv-2993 Очень странные дела 34 42
+tv-305 Чёрное зеркало 10 32
+tv-431 Друзья 234 236
+tv-526 Офис 132 203
+tv-618 Лучше звоните Солу 63 63
+OK: APK integrity, IDs, data and stable episode numbers.
+sintel.mp4 [{'codec_name': 'h264', 'codec_type': 'video', 'width': 480, 'height': 204, 'tags': {'language': 'eng'}}, {'codec_name': 'aac', 'codec_type': 'audio', 'tags': {'language': 'rus'}}, {'codec_name': 'aac', 'codec_type': 'audio', 'tags': {'language': 'eng'}}]
+tears-of-steel.mp4 [{'codec_name': 'h264', 'codec_type': 'video', 'width': 480, 'height': 200, 'tags': {'language': 'und'}}, {'codec_name': 'aac', 'codec_type': 'audio', 'tags': {'language': 'rus'}}, {'codec_name': 'aac', 'codec_type': 'audio', 'tags': {'language': 'eng'}}]
+llama-drama.mp4 [{'codec_name': 'h264', 'codec_type': 'video', 'width': 384, 'height': 216, 'tags': {'language': 'und'}}, {'codec_name': 'aac', 'codec_type': 'audio', 'tags': {'language': 'rus'}}, {'codec_name': 'aac', 'codec_type': 'audio', 'tags': {'language': 'und'}}]
+FFmpeg full video and audio decode passed: llama-drama.mp4
+FFmpeg full video and audio decode passed: sintel.mp4
+FFmpeg full video and audio decode passed: tears-of-steel.mp4

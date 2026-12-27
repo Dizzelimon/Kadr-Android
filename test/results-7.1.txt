@@ -1,0 +1,27 @@
+7.1 passed: URL parsing, redirects, provider links, voice order, TV/IMDb mapping, alternate titles, guide, profile, backup, simulated translation batches
+Kadr 7 passed · VK links, exact matches, mixed sources, file filters, series, IMDb RU/EN, offline state
+Audio selection, playlist and URL checks passed
+Video: 1314 RU: 1174
+JVM smoke OK: all catalog rows, RU search, auto-next, duplicate handling, importing, persistence & delete.
+Verified 112643 cards, filters, ranking, watch history, source priority, search responses and exclusions.
+Library, statuses, backup, episode completion, source rejection, TV plots, archive files and metadata filters passed
+PASS · three-way sync, separate guests & accounts, moderation, RU series, signed links excluded, all OTA records and 291 plot blocks
+Mock Android queue passed · 4 series · 335 direct entries · 327 unique links · retry, remove, offline playback URI, Wi-Fi and season import OK
+Player event simulations passed
+Timeline and ad event checks passed
+VK events, playback resumption, custom seek step and ad guard passed
+Main catalogue: 112638
+Built-in KP film IDs: 32109
+Russian title records: 16708
+KP matches by index: {'imdb': 186736, 'kp': 29375, 'tv': 19757}
+tv-118 Доктор Хаус 176 177
+tv-123 Остаться в живых 25 121
+tv-169 Во все тяжкие 62 62
+tv-216 Рик и Морти 91 91
+tv-269 Острые козырьки 36 36
+tv-2993 Очень странные дела 34 42
+tv-305 Чёрное зеркало 10 32
+tv-431 Друзья 234 236
+tv-526 Офис 132 203
+tv-618 Лучше звоните Солу 63 63
+OK: APK integrity, IDs, data and stable episode numbers.

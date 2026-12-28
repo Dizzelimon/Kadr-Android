@@ -1,0 +1,36 @@
+name: Kadr 8.0.0 Alpha 10 prerelease
+on:
+  push:
+    branches: ['publish-alpha10-20261228']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    if: github.repository == 'Dizzelimon/Kadr-Android'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the original signed file and prepare the source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$(cat delivery/source-commit)"
+          mkdir src out
+          git archive HEAD^ | tar -xf - -C src
+          python3 delivery/archive.py src out/Kadr-8.0.0-alpha10-source.zip
+          gh release download v8.0.0-alpha8 --pattern 'Kadr-8.0.0-alpha8.apk'
+          echo '4dcb3b083dd23ee1dc4550b9be40853fc33ec0b5d8c35e6a9c4e7b3883ce3454  Kadr-8.0.0-alpha8.apk' | sha256sum -c -
+          zstd -d --long=28 --patch-from=Kadr-8.0.0-alpha8.apk delivery/android.zst -o out/Kadr-8.0.0-alpha10.apk
+          cp delivery/SHA256SUMS.txt out/
+          (cd out && sha256sum --check SHA256SUMS.txt)
+      - name: Publish verified Alpha 10 files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v8.0.0-alpha10 --target "$(cat delivery/source-commit)" --prerelease --title 'Кадр 8.0.0 · Alpha 10' --notes-file delivery/notes.md out/Kadr-8.0.0-alpha10.apk out/Kadr-8.0.0-alpha10-source.zip out/SHA256SUMS.txt

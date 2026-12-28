@@ -48,7 +48,7 @@ final class ProviderHub {
                 .replace("{season}",String.valueOf(plan.season)).replace("{ep}",String.valueOf(plan.number));
         if(!Offline.publicAddress(link))return found;
         String host=java.net.URI.create(link).getHost();
-        JSONArray a=SourceCatalog.read(new JSONObject(client.read(link)));
+        JSONArray a=SourceCatalog.parse(client.read(link));
         Set<String> seen=new HashSet<>();
         for(int i=0;i<Math.min(5000,a.length())&&found.size()<12;i++){
             JSONObject row=a.optJSONObject(i);if(row==null)continue;
@@ -87,6 +87,10 @@ final class ProviderHub {
         return collect(raw,new String[]{kp,""},p,reader);
     }
     static List<Entry> collect(String raw,String[] ids,PlayPlan p,Read reader){
+        return collect(raw,ids,p,reader,null);
+    }
+    // Deliver individual providers as soon as they answer. Keep slow backups in the same budget.
+    static List<Entry> collect(String raw,String[] ids,PlayPlan p,Read reader,java.util.function.Consumer<List<Entry>> publish){
         List<Entry> result=new ArrayList<>();
         CompletionService<List<Entry>> service=new ExecutorCompletionService<>(pool);
         List<Future<List<Entry>>> jobs=new ArrayList<>();
@@ -96,8 +100,11 @@ final class ProviderHub {
             for(int i=0;i<jobs.size();i++){
                 Future<List<Entry>> f=service.poll(Math.max(0,end-System.nanoTime()),TimeUnit.NANOSECONDS);
                 if(f==null)break;
-                try{result.addAll(f.get());}catch(ExecutionException unavailable){}
-                if(!result.isEmpty())end=Math.min(end,System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(350));
+                try{
+                    List<Entry> batch=f.get();result.addAll(batch);
+                    if(publish!=null&&!batch.isEmpty())publish.accept(batch);
+                }catch(ExecutionException unavailable){}
+                if(publish==null&&!result.isEmpty())end=Math.min(end,System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(350));
             }
         }catch(InterruptedException e){Thread.currentThread().interrupt();}
         catch(IllegalArgumentException invalid){}

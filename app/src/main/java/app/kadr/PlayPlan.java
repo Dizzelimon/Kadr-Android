@@ -72,12 +72,35 @@ final class PlayPlan {
     }
     boolean manualOnly(Pick pick){
         if(explicit(pick.url))return false;
+        if(!prefs.getBoolean("network",true)&&PlaybackHealth.online(pick.url)&&idx>=0&&row.url!=null&&
+                (row.url.startsWith("asset:")||row.url.startsWith("content:")))return true;
         ServiceRegistry service=service(pick.url,pick.embed);
         if(service!=null&&service.mode(prefs)!=ServiceRegistry.AUTO||
            custom.contains(pick.url)&&ServiceRegistry.CUSTOM.mode(prefs)!=ServiceRegistry.AUTO)return true;
         if(service==ServiceRegistry.RUTUBE)return !approvedRt.contains(pick.url);
         if(service==ServiceRegistry.VK)return !approvedVk.contains(pick.url);
         return false;
+    }
+    boolean reserve(Pick current,Set<String> failed){
+        for(Pick pick:choices)if(pick!=current&&!manualOnly(pick)&&!failed.contains(pick.url)&&
+                !(Anime.isKodik(pick)&&current!=null&&Anime.isKodik(current)))return true;
+        return false;
+    }
+    String availability(long now){
+        long ago=now-prefs.getLong("played89:"+key,0);
+        if(prefs.contains("played89:"+key)&&ago>=0&&ago<86400000L&&prefs.getBoolean("remember",true)&&
+                (prefs.getBoolean("network",true)||idx>=0&&row.url!=null&&row.url.startsWith("asset:")))return "Недавно воспроизводилось";
+        int i=next(Collections.emptySet());
+        if(i>=0){
+            Pick p=choices.get(i);
+            if(p.url.startsWith("asset:")||p.url.startsWith("content:"))return "На устройстве";
+            if(prefs.getBoolean("network",true))return p.embed==null?"Есть прямая ссылка":"Есть встроенный плеер";
+        }
+        if(!prefs.getBoolean("network",true))return "Онлайн-поиск выключен";
+        if(Anime.match(this)!=null&&ServiceRegistry.VOST.enabled(prefs))return "Проверим озвучку при запуске";
+        if(!choices.isEmpty())return "Есть варианты для ручного выбора";
+        if(!Channels.label(film).isEmpty())return "В меню «Источник» · "+Channels.label(film);
+        return "Поиск видео при запуске";
     }
     int next(Set<String> failed){
         int reserve=-1,delayed=-1;
@@ -124,7 +147,7 @@ final class PlayPlan {
     void restorePosition(int start,int previousDuration){
         String id=film.id+":"+row.id;
         // A reaction must not advance the real episode or become the remembered source.
-        prefs.edit().remove("stable:"+key).remove("stableTime:"+key)
+        prefs.edit().remove("played89:"+key).remove("stable:"+key).remove("stableTime:"+key)
             .putInt("p:"+id,Math.max(0,start)).putInt("d:"+id,Math.max(0,previousDuration)).apply();
     }
     // An uploader name or a high score from a feed cannot attest the origin of a YouTube video.
@@ -285,6 +308,19 @@ final class PlayPlan {
             if(other!=null)for(Streams.Choice c:Streams.get(other,0))
                 if("rt".equals(c.kind))Streams.add(providers,c);
         }
+        if(prefs.getBoolean("network",true)){
+            Library.Film owner=Studio.mosfilm(lib,f);
+            if(owner!=null){
+                JSONObject source=owner.parts.get(0);
+                for(String provider:new String[]{"VK Видео","YouTube","RUTUBE"}){
+                    String url=source.optString(provider,"");
+                    Streams.Choice candidate=Streams.convert(url,"Мосфильм",0);
+                    if(!Program.embeddable(candidate))continue;
+                    if(!"rt".equals(candidate.kind))trustStudio(url);
+                    Streams.add(providers,candidate);
+                }
+            }
+        }
         if(part>=0||!f.series)for(Streams.Choice c:Streams.get(f,Math.max(0,part)))Streams.add(providers,c);
         Offline.Target t=Offline.Target.get(f,Math.max(part,0),season,number);
         Streams.Choice pinned=lib.pinned(t);
@@ -382,6 +418,8 @@ final class PlayPlan {
             boolean bf=selected.equals(Anime.norm(studio(b)));
             if(af!=bf)return af?-1:1;
         }
+        // Keep equally suitable direct streams in our player before a website.
+        if((a.embed==null)!=(b.embed==null))return a.embed==null?-1:1;
         int aBoost=PlaybackHealth.rank(prefs,a,now)>0?300:0,bBoost=PlaybackHealth.rank(prefs,b,now)>0?300:0;
         return Integer.compare(b.score+bBoost,a.score+aBoost);
     });}

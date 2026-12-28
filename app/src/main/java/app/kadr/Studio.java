@@ -15,12 +15,22 @@ final class Studio {
         Map<String,List<Library.Film>> result=index;
         if(result==null){
             result=new HashMap<>();
-            for(Library.Film f:lib.films)if(!f.series&&!f.personal&&f.id.startsWith("studio-")&&
+            for(Library.Film f:lib.films)if(!f.series&&!f.personal&&(f.id.startsWith("studio-")||official(f))&&
                     f.year>0&&f.parts.size()==1)
-                result.computeIfAbsent(f.year+" "+f.normalizedTitle,k->new ArrayList<>()).add(f);
+                result.computeIfAbsent((official(f)?"mf ":"")+f.year+" "+f.normalizedTitle,k->new ArrayList<>()).add(f);
             index=result;
         }
         return result;
+    }
+    private static boolean official(Library.Film f){
+        return f.id.startsWith("mf-")&&f.source.matches("https://www[.]mosfilm[.]ru/cinema/films/[a-zA-Z0-9_-]+/?");
+    }
+    static Library.Film mosfilm(Library lib,Library.Film f){
+        if(!(f.id.startsWith("kp-")||f.id.startsWith("studio-"))||f.personal||f.series||f.year<1895||f.minutes<=0||f.normalizedTitle.isEmpty())return null;
+        List<Library.Film> candidates=studios(lib).get("mf "+f.year+" "+f.normalizedTitle);
+        if(candidates==null||candidates.size()!=1)return null;
+        Library.Film hit=candidates.get(0);
+        return hit.minutes>0&&Math.abs(hit.minutes-f.minutes)<=Math.max(3,f.minutes/14)?hit:null;
     }
     static Library.Film alternative(Library lib,Library.Film f){
         if(!f.id.startsWith("kp-")||f.personal||f.series||f.year<1895||f.minutes<=0||f.normalizedTitle.isEmpty())return null;
@@ -40,7 +50,7 @@ final class Studio {
         return true;
     }
     static boolean eligible(PlayPlan p){
-        return p.film.id.startsWith("mf-")&&p.film.source.matches("https://www[.]mosfilm[.]ru/cinema/films/[a-zA-Z0-9_-]+/?")
+        return official(p.film)
             &&(!p.film.series||p.season==1);
     }
     private static final Pattern WINDOW=Pattern.compile(" id=\"modal-([^\"]{1,90})\"");

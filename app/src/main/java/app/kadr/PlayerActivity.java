@@ -102,20 +102,47 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
         public void run(){
             if(finished||screenStopped)return;
             if(progressive!=null&&player!=null&&player.getPlaybackState()==Player.STATE_BUFFERING){
-                long delay=progressive.extend(android.os.SystemClock.uptimeMillis());
-                if(delay>0){ui.postDelayed(this,delay);return;}
+                long delay=progressive.extend(android.os.SystemClock.uptimeMillis(),!prepared&&!plan.reserve(active,failed));
+                if(delay>0){
+                    playbackStage="receiving";
+                    ui.postDelayed(this,delay);return;
+                }
             }
+            if(prepared&&!playWhenReady)return;
+            if(player!=null)playbackStage="timeout-"+playbackStage;
             fail(true);
         }
     };
+    private final PlaybackHealth.Progress progress=new PlaybackHealth.Progress();
+    private boolean noted,renderedFrame;
+    // Test instrumentation can read these counters. No address or user data is logged.
+    private String playbackStage="idle";
+    private int playbackCode;
+    private long firstFrameMs=-1;
     private long lastTick,watchedMs,sourceMs;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             long now=android.os.SystemClock.elapsedRealtime();
-            if(prepared&&isPlaying()&&lastTick>0&&now-lastTick<1500){
+            boolean playing=prepared&&isPlaying();
+            if(player!=null&&prepared){
+                androidx.media3.exoplayer.DecoderCounters counters=player.getVideoDecoderCounters();
+                boolean expected=active!=null&&PlaybackHealth.online(active.url)&&playWhenReady&&player.getPlayWhenReady()&&!finished&&!screenStopped&&!dragging&&
+                    surface!=null&&player.getPlaybackState()==Player.STATE_READY&&
+                    player.getPlaybackSuppressionReason()==Player.PLAYBACK_SUPPRESSION_REASON_NONE&&
+                    (seekRequestedAt==0||android.os.SystemClock.uptimeMillis()-seekRequestedAt>3500);
+                if(counters!=null)counters.ensureUpdated();
+                if(progress.stalled(now,currentPosition(),counters==null?-1:counters.renderedOutputBufferCount,
+                        expected,plan.reserve(active,failed))){
+                    fail();ui.postDelayed(this,300);return;
+                }
+            }
+            if(playing&&(platform!=null||renderedFrame)&&lastTick>0&&now-lastTick<1500){
                 watchedMs+=now-lastTick;
                 if(sourceMs<15000){
                     sourceMs+=now-lastTick;
+                    if(!noted&&sourceMs>=2400&&currentPosition()>beforeVideo&&library.prefs.getBoolean("remember",true)){
+                        noted=true;library.prefs.edit().putLong("played89:"+plan.key,System.currentTimeMillis()).apply();
+                    }
                     if(sourceMs>=15000)plan.successful(active);
                 }
                 if(watchedMs>=10000){library.addWatch(10);watchedMs-=10000;}
@@ -384,7 +411,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
 
     private void selectPair(int code){
         release();
-        clearDubs();skipCursor=new Segments.Cursor();pair=code;
+        cancelRace();clearDubs();skipCursor=new Segments.Cursor();pair=code;
         plan=new PlayPlan(library,film,pair,requested);requested=null;
         index=plan.idx;episode=plan.row;
         reader.close();position=PlayPlan.saved(this,library,film,pair);duration=0;width=height=0;
@@ -463,7 +490,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
             }));
         }
         void start(int quality){
-            ui.postDelayed(stopWaiting,preferred.isEmpty()?6000:14500);
+            ui.postDelayed(stopWaiting,PlaybackHealth.DUB_WAIT);
             if(ServiceRegistry.LIBRIA.covers(target))
                 submit("anilibria",()->Libria.findAll(target,quality,Libria::read),this::merge);
             if(ServiceRegistry.VOST.covers(target))
@@ -491,12 +518,15 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
                 if(target.choices.get(index).score>=7500)return false;
                 if(!expired&&PlaybackHealth.rank(library.prefs,target.choices.get(index),System.currentTimeMillis())<0&&
                    (waiting.contains("animevost")||waiting.contains("anilibria")||waiting.contains("preferred")))return true;
+                if(!expired&&target.choices.get(index).embed!=null&&
+                    (waiting.contains("animevost")||waiting.contains("anilibria"))&&
+                    (preferred.isEmpty()||!Anime.norm(plan.studio(target.choices.get(index))).equals(preferred)))return true;
                 if(expired||preferred.isEmpty())return false;
                 if(Anime.norm(plan.studio(target.choices.get(index))).equals(preferred))return false;
                 if(preferred.equals("anilibria")||preferred.equals("animevost"))return waiting.contains(preferred);
                 return waiting.contains("catalog")||waiting.contains("preferred");
             }
-            if((waiting.contains("animevost")||waiting.contains("anilibria")||waiting.contains("catalog")||
+            if(!expired&&(waiting.contains("animevost")||waiting.contains("anilibria")||waiting.contains("catalog")||
                     waiting.contains("preferred")))return true;
             if(page!=null&&attempts<3&&ServiceRegistry.ANIX.mode(library.prefs)==ServiceRegistry.AUTO){
                 if(rescueDeadline>0&&android.os.SystemClock.elapsedRealtime()>=rescueDeadline)return false;
@@ -613,8 +643,19 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
         if(owner.page!=null&&owner.examined<owner.page.dubs.size()&&owner.budget==0){
             labels.add("Проверить ещё озвучки");actions.add(null);
         }
-        if(player!=null&&prepared&&!sounds().isEmpty()){
-            labels.add("Дорожки текущего видео");actions.add(this::showAudioTracks);
+        if(player!=null&&prepared){
+            final ExoPlayer currentPlayer=player;
+            List<Sound> tracks=sounds();
+            for(int i=0;i<tracks.size();i++){
+                final int slot=i;
+                Sound sound=tracks.get(i);
+                Format format=sound.group.getTrackFormat(sound.index);
+                String label=format.label==null?"":Finder.trim(format.label,35);
+                if(tracks.size()==1&&label.isEmpty()&&sound.lang().equalsIgnoreCase("und"))continue;
+                labels.add("Дорожка "+(slot+1)+" · "+AudioChoice.name(sound.lang())+
+                    (label.isEmpty()?"":" · "+label)+(sound.group.isTrackSelected(sound.index)?"  ✓":""));
+                actions.add(()->selectSound(currentPlayer,sound,slot));
+            }
         }
         labels.add("Автовыбор");actions.add(()->{
             library.prefs.edit().remove(Anime.prefKey(plan)).apply();pendingStudio="";
@@ -632,7 +673,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
         retryAll();
     }
     private void retryAll(){
-        clearDubs();Anime.clear();
+        cancelRace();clearDubs();Anime.clear();
         playWhenReady=true;failed.clear();searched=false;localChecked=false;preferredUrl="";Finder.clear();open();
     }
     private void open() {
@@ -656,9 +697,9 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
         opener.execute(()->{
             Uri local=null;
             try{
-                if(!wanted.numbered)local=downloads.localUri(film,wanted.row);
+                if(!wanted.numbered)local=downloads.localUri(wanted.film,wanted.row);
                 if(local==null){
-                    String key=Offline.Target.get(film,Math.max(0,wanted.part),wanted.season,wanted.number).key;
+                    String key=Offline.Target.get(wanted.film,Math.max(0,wanted.part),wanted.season,wanted.number).key;
                     String copy=library.prefs.getString(key,"");
                     if(!copy.isEmpty()){
                         Library.Film f=library.find(copy);
@@ -668,34 +709,82 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
             }catch(RuntimeException ignored){}
             final Uri stored=local;
             boolean anime=online&&stored==null&&(ServiceRegistry.VOST.covers(wanted)||ServiceRegistry.LIBRIA.covers(wanted)||ServiceRegistry.ANIX.covers(wanted));
-            List<ProviderHub.Entry> extra=new ArrayList<>();
-            if(stored==null&&!raw.isEmpty())
-                extra.addAll(ProviderHub.collect(raw,Ids.get(this,wanted.film.id),wanted,u->Finder.fetch(u,1500000)));
-            for(ProviderHub.Entry item:extra)urls.add(item.url);
-            Studio studio=online&&stored==null?
-                Studio.check(wanted,urls,library.mask(),library.prefs.getBoolean("studioRefresh",true),Studio::read):new Studio();
-            // Media3 validates each AniLibria manifest and segment once. A second Range
-            // preflight can time out on a playable CDN and would double the startup work.
-
-            java.util.Set<String> missing=online&&stored==null&&urls.size()>1?
-                ProviderHub.missing(urls,StreamProbe::fetch):java.util.Collections.emptySet();
             ui.post(()->{
                 if(!valid(run)||wanted!=plan)return;
-                studio.merge(wanted);
-                failed.addAll(studio.failed);
-                ProviderHub.merge(wanted,extra,true);
-                failed.addAll(missing);
                 localChecked=true;
-                if(anime||wanted.hasStudios()){
-                    clearDubs();dubs=new Dubs();
-                    if(anime)dubs.start(qualityLimit);
-                }
                 if(stored!=null&&plan.seen.add(stored.toString())){
                     plan.choices.add(new PlayPlan.Pick(stored.toString(),"Загрузка",15000));plan.sort();
+                }
+                if(stored==null){
+                    if(anime||wanted.hasStudios()){
+                        clearDubs();dubs=new Dubs();
+                        if(anime)dubs.start(qualityLimit);else dubs.expired=true;
+                    }
+                    if(online){cancelRace();race=new Discovery(wanted);race.start(raw,urls);}
                 }
                 attempt(run);
             });
         });
+    }
+    private Discovery race;
+    private void cancelRace(){if(race!=null){race.cancel();race=null;}}
+    // Lives for one exact title/episode, across retries of individual URLs.
+    private final class Discovery {
+        final PlayPlan target;
+        final List<java.util.concurrent.Future<?>> tasks=new ArrayList<>();
+        boolean searchAllowed,customPending;
+        int pending;
+        Discovery(PlayPlan p){target=p;}
+        boolean current(){return race==this&&target==plan&&!isDestroyed()&&!isFinishing();}
+        final Runnable headStart=()->{searchAllowed=true;wake();};
+        void cancel(){
+            ui.removeCallbacks(headStart);
+            for(java.util.concurrent.Future<?> task:tasks)task.cancel(true);
+        }
+        boolean hold(int index){
+            if(index<0||!customPending||searchAllowed||!preferredUrl.isEmpty()||!failed.isEmpty())return false;
+            PlayPlan.Pick p=target.choices.get(index);
+            String preferred=Anime.norm(Anime.preference(target));
+            return p.score<7500&&(p.embed!=null||!preferred.isEmpty())&&
+                (preferred.isEmpty()||!preferred.equals(Anime.norm(target.studio(p))));
+        }
+        void wake(){
+            if(!current())return;
+            if(dubs!=null)dubs.updateRows();
+            if(active==null&&!error&&!finished&&valid(sourceRequest))attempt(sourceRequest);
+        }
+        void start(String raw,List<String> urls){
+            ui.postDelayed(headStart,PlaybackHealth.SEARCH_HEAD_START);
+            if(!raw.isEmpty()){
+                pending++;customPending=true;
+                tasks.add(opener.submit(()->{
+                    try{
+                        ProviderHub.collect(raw,Ids.get(PlayerActivity.this,target.film.id),target,u->Finder.fetch(u,1500000),
+                            batch->ui.post(()->{
+                                if(!current())return;
+                                ProviderHub.merge(target,batch,true);
+                                if(dubs==null&&target.hasStudios()){dubs=new Dubs();dubs.expired=true;}
+                                wake();
+                            }));
+                    }finally{ui.post(()->{if(current()){pending--;customPending=false;wake();}});}
+                }));
+            }
+            boolean refresh=library.prefs.getBoolean("studioRefresh",true);
+            int mask=library.mask();
+            if((refresh&&Studio.eligible(target))||urls.stream().anyMatch(u->Streams.RT.matcher(u).matches())){
+                pending++;
+                tasks.add(opener.submit(()->{
+                    Studio response;
+                    try{response=Studio.check(target,urls,mask,refresh,Studio::read);}
+                    catch(RuntimeException unavailable){response=new Studio();}
+                    Studio result=response;
+                    ui.post(()->{
+                        if(!current())return;
+                        pending--;result.merge(target);failed.addAll(result.failed);wake();
+                    });
+                }));
+            }
+        }
     }
     private boolean valid(int run){
         return run==sourceRequest&&!screenStopped&&surface!=null&&!isDestroyed()&&!isFinishing();
@@ -707,8 +796,11 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
             String url=plan.choices.get(i).url;
             if(preferredUrl.equals(url)&&!failed.contains(url)){pick=i;break;}
         }
+        if(active!=null)return;
         if(dubs!=null&&dubs.delay(pick))return;
+        if(race!=null&&race.hold(pick))return;
         if(pick<0){
+            if(race!=null&&race.pending>0&&!race.searchAllowed)return;
             if(lookup!=null&&!lookup.finished())return;
             if(!searched){
                 searched=true;
@@ -719,7 +811,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
                 });
                 lookup.failed.addAll(failed);lookup.start();return;
             }
-            if(dubs!=null&&!dubs.waiting.isEmpty()&&!dubs.expired)return;
+            if((race!=null&&race.pending>0)||(dubs!=null&&(!dubs.waiting.isEmpty()||!dubs.checking.isEmpty())))return;
             error=true;abandonAudio();
             showStatus(plan.choices.stream().anyMatch(plan::manualOnly)?"Выбери источник":"Видео недоступно",true);
             setControls(true);return;
@@ -730,8 +822,10 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
         playingDownload=path.startsWith("content:")||path.startsWith("file:");
         // Packaged MP4s are local. Missing assets fail at open, but indexing long
         // sample tables on software decoders can take longer than an HTTP request.
-        ui.postDelayed(timeout,path.startsWith("asset:")?65000:isHls(Uri.parse(path))?23000:Anime.vost(path)?35000:path.startsWith(FilmArchive.CDN)?18000:7800);
+        long limit=path.startsWith("asset:")?65000:isHls(Uri.parse(path))?23000:Anime.vost(path)?35000:path.startsWith(FilmArchive.CDN)?18000:7800;
         prepare(Uri.parse(path.startsWith("asset:")?"asset:///"+path.substring(6):path));
+        if(active!=null&&player!=null&&!prepared)
+            waitForVideo(playingDownload||path.startsWith("asset:")?limit:startupLimit(limit));
     }
 
     private Uri currentUri;
@@ -749,9 +843,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
         platform.view.setLayoutParams(box);
     }
     private long startupLimit(long normal){
-        if(preferredUrl.isEmpty())for(PlayPlan.Pick pick:plan.choices)
-            if(pick!=active&&!plan.manualOnly(pick)&&!failed.contains(pick.url))return 10500;
-        return normal;
+        return PlaybackHealth.deadline(normal,preferredUrl.isEmpty()&&plan.reserve(active,failed));
     }
     private void waitForVideo(long ms){
         ui.removeCallbacks(timeout);ui.postDelayed(timeout,ms);
@@ -847,7 +939,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
             stalledSince=now;ui.removeCallbacks(timeout);
         }else if(advancing||now-stalledSince<1000){
             waitForVideo(15500);
-        }else if(now-stalledSince>15500){fail();return;}
+        }else if(now-stalledSince>startupLimit(15500)){fail();return;}
         if(wasPlaying!=session.playing){
             refreshPlay();root.setKeepScreenOn(session.playing);
             if(session.playing)armHide();else if(stateName.equals("paused"))setControls(true);
@@ -860,12 +952,16 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
     private void prepare(Uri link){
         try{
             currentUri=link;
+            final long started=android.os.SystemClock.elapsedRealtime();
+            playbackStage="connecting";firstFrameMs=-1;playbackCode=0;
             final boolean hls=isHls(link),archive=link.toString().startsWith(FilmArchive.CDN),vost=Anime.vost(link.toString());
             androidx.media3.exoplayer.DefaultLoadControl buffering=new androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(12000,35000,1000,2500).setTargetBufferBytes(library.economy()?8388608:20971520).build();
             androidx.media3.datasource.DefaultHttpDataSource.Factory net=new androidx.media3.datasource.DefaultHttpDataSource.Factory()
                 .setConnectTimeoutMs(vost?9500:hls||archive?6500:4000).setReadTimeoutMs(vost?22000:hls||archive?15000:5200).setAllowCrossProtocolRedirects(false);
-            if(vost||archive){
+            String path=link.getPath()==null?"":link.getPath().toLowerCase(java.util.Locale.ROOT);
+            boolean direct="https".equalsIgnoreCase(link.getScheme())&&!hls&&(vost||archive||path.endsWith(".mp4")||path.endsWith(".webm"));
+            if(direct){
                 PlaybackHealth.BufferWindow window=new PlaybackHealth.BufferWindow();
                 window.begin(android.os.SystemClock.uptimeMillis(),false);
                 progressive=window;
@@ -879,8 +975,20 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
                 });
             }
             androidx.media3.exoplayer.source.DefaultMediaSourceFactory media=new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
-                new androidx.media3.datasource.DefaultDataSource.Factory(this,net));
-            media.setLoadErrorHandlingPolicy(new androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(0));
+                new androidx.media3.datasource.DefaultDataSource.Factory(this,direct?
+                    ()->new RangeStream(net.createDataSource()):net));
+            // Never reset the startup deadline. Keep the next source immediately available.
+            final boolean retryHttp=!plan.reserve(active,failed)&&"https".equalsIgnoreCase(link.getScheme());
+            media.setLoadErrorHandlingPolicy(new androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(retryHttp?1:0){
+                @Override public long getRetryDelayMsFor(androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo event){
+                    if(retryHttp&&event.exception instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException){
+                        androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException problem=
+                            (androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)event.exception;
+                        if(PlaybackHealth.retryServer(problem.responseCode,event.errorCount,problem.headerFields))return 350;
+                    }
+                    return androidx.media3.common.C.TIME_UNSET;
+                }
+            });
             ExoPlayer.Builder builder=testRenderers==null?new ExoPlayer.Builder(this):new ExoPlayer.Builder(this,testRenderers);
             final ExoPlayer current=builder.setMediaSourceFactory(media).setLoadControl(buffering).build();
             player=current;
@@ -892,7 +1000,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
                         if(current!=player||screenStopped||finished||current.getPlaybackState()!=Player.STATE_BUFFERING)return;
                         if(info.bytesLoaded<=0)return;
                         ui.removeCallbacks(timeout);
-                        ui.postAtTime(timeout,Math.min(stopAt[0],android.os.SystemClock.uptimeMillis()+23000));
+                        ui.postAtTime(timeout,Math.min(stopAt[0],android.os.SystemClock.uptimeMillis()+startupLimit(23000)));
                     }
                 });
             }
@@ -902,7 +1010,20 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
             current.setTrackSelectionParameters(current.getTrackSelectionParameters().buildUpon().setPreferredAudioLanguages("ru","rus").setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
             applyQuality();
             current.addListener(new Player.Listener(){
+                @Override public void onRenderedFirstFrame(){
+                    if(current!=player||renderedFrame)return;
+                    renderedFrame=true;
+                    playbackStage="frame";firstFrameMs=android.os.SystemClock.elapsedRealtime()-started;
+                    progress.reset();
+                    if(prepared)rememberDub();
+                }
                 @Override public void onPlayerError(PlaybackException reason){
+                    if(current==player){
+                        playbackStage="error";playbackCode=reason.errorCode;
+                        Throwable cause=reason.getCause();
+                        if(cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
+                            playbackCode=((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)cause).responseCode;
+                    }
                     if(current==player)ui.post(()->{if(current==player)fail(ServiceRegistry.serviceFailure(reason));});
                 }
                 @Override public void onCues(androidx.media3.common.text.CueGroup group){
@@ -913,6 +1034,15 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
                         words.append(cue.text);
                     }
                     embeddedText=words.toString();updateSubtitle();
+                }
+                private boolean tracksSeen;
+                @Override public void onTracksChanged(androidx.media3.common.Tracks tracks){
+                    // Allow decoder initialization only after the video track was actually selected.
+                    if(current!=player||prepared||tracksSeen||progressive==null||
+                            !tracks.isTypeSelected(C.TRACK_TYPE_VIDEO))return;
+                    tracksSeen=true;playbackStage=renderedFrame?"frame":"tracks";
+                    // A selected video track is stronger evidence than a pending URL.
+                    waitForVideo(plan.reserve(active,failed)?16000:45000);
                 }
                 @Override public void onVideoSizeChanged(VideoSize size){
                     if(current!=player)return;
@@ -932,7 +1062,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
                         }
                         if(hls)stopAt[0]=android.os.SystemClock.uptimeMillis()+46000;
                         reader.clear();showStatus("…",false);
-                        ui.removeCallbacks(timeout);ui.postDelayed(timeout,"asset".equals(link.getScheme())?65000:hls?23000:archive?18000:vost?15000:9000);
+                        ui.removeCallbacks(timeout);ui.postDelayed(timeout,"asset".equals(link.getScheme())?65000:startupLimit(hls?23000:archive?18000:vost?15000:9000));
                     }else if(state==Player.STATE_READY){
                         ui.removeCallbacks(timeout);showStatus("",false);
                         duration=(int)Math.max(0,Math.min(Integer.MAX_VALUE,current.getDuration()));
@@ -946,7 +1076,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
                             if(!current.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_VIDEO)){
                                 ui.post(()->{if(current==player)fail();});return;
                             }
-                            rememberDub();transport.setVisibility(controls&&!inPip?View.VISIBLE:View.GONE);
+                            if(renderedFrame)rememberDub();transport.setVisibility(controls&&!inPip?View.VISIBLE:View.GONE);
                             if(position>0&&duration>0&&position>=duration)seekTo(0);
                             if(playWhenReady&&!screenStopped)start();
                             refreshPlay();updateTime();armHide();
@@ -1007,6 +1137,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
     }
     private void start() {
         if (!prepared || !playWhenReady || screenStopped) return;
+        if(player!=null&&player.getPlaybackState()==Player.STATE_BUFFERING)waitForVideo(startupLimit(23000));
         if(platform!=null){platform.command("play",0);stalledSince=android.os.SystemClock.elapsedRealtime();waitForVideo(15500);return;}
         if (!hasAudioFocus) {
             int status = audioManager.requestAudioFocus(audioFocus);
@@ -1098,7 +1229,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
     }
 
     private void release() {
-        progressive=null;hideFrame();currentUri=null;
+        progress.reset();noted=false;renderedFrame=false;progressive=null;hideFrame();currentUri=null;
         showingEmbedded=false;embeddedText="";
         if(caption!=null)caption.setVisibility(View.GONE);
         reader.clear();
@@ -1391,6 +1522,12 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
         try{showAudioTracks();}catch(RuntimeException failure){toast("Звуковые дорожки недоступны");}
     }
 
+    private void selectSound(ExoPlayer owner,Sound track,int slot){
+        if(!prepared||owner==null||owner!=player||!owner.getCurrentTracks().getGroups().contains(track.group))return;
+        track.apply(owner);
+        library.prefs.edit().putInt(audioKey(),slot).apply();
+        updateAudioLabel(track.lang());showPreview(AudioChoice.name(track.lang()));
+    }
     private void showAudioTracks(){
         if(!prepared){toast("Подожди, пока видео загрузится");return;}
         final ExoPlayer owner=player;
@@ -1405,11 +1542,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
         }
         if(options.isEmpty()){toast("Нет доступных звуковых дорожек");return;}
         new AlertDialog.Builder(this).setTitle("Звуковая дорожка").setSingleChoiceItems(names,selected,(dialog,n)->{
-            if(prepared&&owner==player){
-                Sound track=options.get(n);track.apply(player);
-                library.prefs.edit().putInt(audioKey(),n).apply();
-                updateAudioLabel(track.lang());showPreview(AudioChoice.name(track.lang()));
-            }
+            selectSound(owner,options.get(n),n);
             dialog.dismiss();
         }).setNeutralButton("Субтитры",(d,n)->subtitleMenu()).setNegativeButton("Закрыть",null).show();
     }
@@ -1678,7 +1811,7 @@ public final class PlayerActivity extends Activity implements TextureView.Surfac
     }
 
     @Override protected void onDestroy() {
-        clearDubs();reader.close();
+        cancelRace();clearDubs();reader.close();
         if(library!=null)library.addWatch((int)(watchedMs/1000));
         ui.removeCallbacksAndMessages(null);
         release();

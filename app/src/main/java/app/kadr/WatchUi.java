@@ -68,6 +68,18 @@ final class WatchUi {
             }));
             body.addView(pick,lp(a,-1,49,9));
         }
+        // Card inspection never submits the user's title or contacts a provider.
+        TextView status=text(a,"",13,0xffb0bacc,"sans-serif");
+        status.setGravity(Gravity.CENTER);status.setVisibility(View.GONE);
+        body.addView(status,lp(a,-1,-2,7));
+        play.post(()->{
+            if(!play.isAttachedToWindow()||a.isFinishing()||a.isDestroyed())return;
+            PlayPlan candidates=new PlayPlan(lib,f,code,null);
+            String state=candidates.availability(System.currentTimeMillis());
+            status.setText(state);
+            if(state.equals("Недавно воспроизводилось")||state.equals("На устройстве"))status.setTextColor(MINT);
+            status.setVisibility(View.VISIBLE);
+        });
     }
     static void sheet(Activity a,Library.Film f,int code,IntConsumer pick){
         if(f.splitMovie){

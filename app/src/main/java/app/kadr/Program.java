@@ -14,7 +14,7 @@ final class Program {
         return text!=null&&EXTRA.matcher(Library.normalize(text)).find();
     }
     private static final Pattern COMMENTARY=Pattern.compile(
-        "(?:^| )(?:reactions?|reacts|watchalong|watch along|reviews?|реакция|реакции|обзор)(?: |$)");
+        "(?:^| )(?:reactions?|reacts|commentary|breakdown|explained|пересказ|нарезка|watchalong|watch along|reviews?|реакция|реакции|обзор)(?: |$)");
     static boolean promoUrl(String url){
         try{
             String path=java.net.URI.create(url).getPath();

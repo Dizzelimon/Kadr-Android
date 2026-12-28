@@ -13,7 +13,7 @@ enum ServiceRegistry {
     LIBRIA("libria","AniLibria","libria83",-1,"Озвучки аниме по номеру релиза или названию."),
     ANIX("kodik","Anixart","anix86",-1,"Студии и серии по названию или номеру релиза. Встроенный плеер Kodik."),
     COMMONS("commons","Викисклад","archive84",-1,"Полные версии фильмов из каталога."),
-    CUSTOM("lists","Мои провайдеры","lists88",-1,"Подключённые списки JSON и собственные провайдеры HTTPS.");
+    CUSTOM("lists","Мои провайдеры","lists88",-1,"Подключённые списки JSON и M3U, собственные провайдеры HTTPS.");
 
     final String key,label,enabledKey,hint;
     final int index;

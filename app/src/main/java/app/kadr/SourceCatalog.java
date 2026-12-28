@@ -13,6 +13,57 @@ final class SourceCatalog {
     private final JSONArray rows=new JSONArray();
     private int nodes,characters;
     private static void reject()throws JSONException{throw new JSONException("Invalid playlist");}
+    // Extended M3U imports are data only. Do not follow nested playlists, directives,
+    // injected headers or arbitrary web pages. Exact IDs prevent title-based guesses.
+    private static final java.util.regex.Pattern ATTR=java.util.regex.Pattern.compile(
+        "\\G\\s+([A-Za-z0-9_-]{1,32})=\"([^\"\\r\\n]{0,180})\"");
+    static JSONArray parse(String raw)throws JSONException{
+        String text=raw.trim();
+        if(text.startsWith("\ufeff"))text=text.substring(1).trim();
+        if(!text.startsWith("#EXTM3U"))return read(new JSONObject(text));
+        JSONArray result=new JSONArray();JSONObject item=null;
+        for(String line:text.split("\\r?\\n")){
+            line=line.trim();
+            if(line.isEmpty())continue;
+            if(line.startsWith("#EXT-X-"))reject();
+            if(line.startsWith("#EXTINF:")){
+                item=null;
+                if(line.length()>4096)continue;
+                int comma=line.indexOf(',',8);
+                if(comma<0)continue;
+                String head=line.substring(8,comma);
+                int start=head.indexOf(' ');
+                if(start<=0||!head.substring(0,start).matches("-?[0-9]{1,7}"))continue;
+                JSONObject row=new JSONObject();
+                int duration=Integer.parseInt(head.substring(0,start));
+                if(duration>0)row.put("duration",duration);
+                row.put("title",line.substring(comma+1).trim());
+                java.util.regex.Matcher m=ATTR.matcher(head).region(start,head.length());
+                boolean invalid=false;
+                while(m.find()){
+                    start=m.end();String k=m.group(1).toLowerCase(Locale.ROOT),v=m.group(2).trim();
+                    if(k.equals("tvg-id"))k="id";
+                    if(k.equals("tvg-language"))k="lang";
+                    if(k.equals("episode"))k="ep";
+                    if(k.equals("tvg-name"))k="label";
+                    if(!(k.matches("id|kp|imdb|type|year|season|ep|studio|quality|lang|label|ads|channel|author|ru")))continue;
+                    if(row.has(k)){invalid=true;break;}
+                    if(k.matches("season|ep|year")&&!v.matches("[1-9][0-9]{0,3}")){invalid=true;break;}
+                    if(k.matches("ads|ru"))row.put(k,"1".equals(v)||"true".equalsIgnoreCase(v));
+                    else row.put(k,v);
+                }
+                if(invalid||!head.substring(start).trim().isEmpty()||row.has("season")!=row.has("ep"))continue;
+                if(row.has("id")||row.has("kp")||row.has("imdb"))item=row;
+            }else if(!line.startsWith("#")){
+                if(item!=null&&line.startsWith("https://")&&Rules.validate(line)){
+                    if(result.length()>=5000)reject();
+                    result.put(item.put("url",line));
+                }
+                item=null;
+            }else item=null;
+        }
+        return read(new JSONObject().put("links",result));
+    }
     static JSONArray read(JSONObject doc)throws JSONException{
         SourceCatalog c=new SourceCatalog();
         c.expand(doc.getJSONArray("links"),new JSONObject(),0);

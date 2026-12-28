@@ -112,7 +112,7 @@ public final class AlphaSeven {
             if(!link.isEmpty()){assert Rules.validate(link):link;n++;}
             if(Studio.alternative(l,f)!=null)alternates++;
         }
-        assert n==31:n;
+        assert n==38:n;
         System.out.println("Alpha 7 PASS, native file cards "+n+", studio links "+alternates);
     }
 }

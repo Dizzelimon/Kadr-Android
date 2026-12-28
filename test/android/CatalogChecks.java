@@ -34,6 +34,8 @@ public final class CatalogChecks extends Instrumentation {
             if("1".equals(options.getString("modes"))){
                 try{modes();}catch(Throwable t){result=Activity.RESULT_CANCELED;out.putString("modes",t.toString());info(Log.getStackTraceString(t));}
             }
+            if("1".equals(options.getString("lab")))
+                Profiles.prefs(ctx,"kadr-library").edit().putString("personal",samples()).commit();
             info("Loading APK catalog");
             lib=new Library(ctx);
             info("Loaded "+lib.films.size());
@@ -94,12 +96,27 @@ public final class CatalogChecks extends Instrumentation {
             info("9 services. AnimeVost manual / off / auto");
         }finally{runOnMainSync(screen::finish);}
     }
+    static final String LAB="https://127.0.0.1:18443/";
+    static String samples()throws Exception{
+        org.json.JSONArray list=new org.json.JSONArray();
+        for(boolean show:new boolean[]{false,true}){
+            String key=show?"lab-episode":"lab-film";
+            org.json.JSONObject ep=new org.json.JSONObject().put("id",key+"-1").put("name",show?"Серия 1":"Фильм")
+                .put("url",LAB+(show?"missing.mp4":"sintel.mp4"));
+            if(show)ep.put("season",1).put("ep",1).put("backup",LAB+"llama-drama.mp4");
+            list.put(new org.json.JSONObject().put("id",key).put("title",show?"Caminandes":"Sintel")
+                .put("series",show).put("ru",true).put("episodes",new org.json.JSONArray().put(ep)));
+        }
+        return list.toString();
+    }
     void one(Library.Film film,boolean controlled)throws Exception{
         boolean skip=controlled&&"1".equals(options.getString("skip"));
         boolean reaction=controlled&&"1".equals(options.getString("reaction"));
         String tag=(skip?"picker":reaction?"reaction":controlled?"controlled":"live")+"-"+film.id;
         SharedPreferences prefs=Profiles.prefs(ctx,"kadr-library");
         prefs.edit().clear().putBoolean("network",!controlled&&"1".equals(options.getString("search"))).putBoolean("eco","1".equals(options.getString("eco"))).putBoolean("auto-next",false).commit();
+        if(film.id.startsWith("lab-")&&"1".equals(options.getString("lab")))
+            prefs.edit().putString("personal",samples()).commit();
         if(!controlled&&options.containsKey("voice"))
             prefs.edit().putString("dub86:"+film.id,options.getString("voice")).commit();
         if(!controlled&&"caminandes".equals(film.id)&&"1".equals(options.getString("mobile")))
@@ -191,6 +208,7 @@ public final class CatalogChecks extends Instrumentation {
     }
     void observe(PlayerActivity a,String tag,boolean controlled,int expected,Meter meter)throws Exception{
         class Observation implements Runnable{
+            String stage="";long firstFrame;int errCode;
             int ms,failed,len,count,pair,frames;String url="",audio="";
             boolean error,ready;Set<String> sources=new LinkedHashSet<>();
             public void run(){
@@ -205,9 +223,11 @@ public final class CatalogChecks extends Instrumentation {
                     if(ex.getVideoDecoderCounters()!=null)frames=ex.getVideoDecoderCounters().renderedOutputBufferCount;
                     ms=(int)ex.getCurrentPosition();
                 }
+                stage=(String)get(a,"playbackStage");errCode=(Integer)get(a,"playbackCode");
+                firstFrame=(Long)get(a,"firstFrameMs");
                 error=(Boolean)get(a,"error");ready=(Boolean)get(a,"prepared");
             }
-            public String toString(){return tag+" choices="+count+" attempts="+sources.size()+" failed="+failed+" pair="+pair+" len="+len+" at="+ms+" ready="+ready+" error="+error+" frames="+frames+" audio="+audio+" pcm="+meter.samples+" peak="+meter.peak;}
+            public String toString(){return tag+" choices="+count+" attempts="+sources.size()+" failed="+failed+" pair="+pair+" len="+len+" at="+ms+" ready="+ready+" error="+error+" frames="+frames+" audio="+audio+" pcm="+meter.samples+" peak="+meter.peak+" phase="+stage+" code="+errCode+" firstFrameMs="+firstFrame;}
         }
         Observation s=new Observation();
         boolean alpha7="1".equals(options.getString("alpha7"));
@@ -259,6 +279,13 @@ public final class CatalogChecks extends Instrumentation {
             if(!alpha7&&s.ready&&s.ms>2300&&!"1".equals(options.getString("swap")))snap(tag+"-playing");
             check(s.ready&&s.ms>2300&&!s.error,"no verified online playback");
             if("1".equals(options.getString("native"))){
+                if(tag.startsWith("live-lab-")){
+                    boolean episode=tag.endsWith("episode");
+                    check(s.frames>0&&meter.peak>0&&s.firstFrame>=0&&AudioChoice.russian(s.audio),"missing first frame or Russian track");
+                    check(s.url.equals(LAB+(episode?"llama-drama.mp4":"sintel.mp4")),"unexpected media");
+                    check(s.failed==(episode?1:0)&&s.pair==(episode?10001:0),"wrong failover");
+                    out.putString(tag+"-verified",episode?"S01E01 404 -> native RU":"movie native RU");return;
+                }
                 boolean gap="1".equals(options.getString("gap"));
                 if("live-caminandes".equals(tag)&&"1".equals(options.getString("mobile"))){
                     check(s.frames>0&&meter.peak>0&&s.url.equals("asset:video/llama-drama.mp4"),"missing local clip");

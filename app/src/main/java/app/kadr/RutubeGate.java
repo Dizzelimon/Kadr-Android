@@ -41,7 +41,7 @@ final class RutubeGate {
         return Math.abs(duration-minutes*60L)<=tolerance;
     }
     static boolean searchMatch(JSONObject v,String title,int year,int minutes,int season,int ep){
-        if(Trust.reject(v,title)||Program.extra(v.optString("title")))return false;
+        if(Trust.reject(v,title)||Program.extra(v.optString("title"))||season>0&&Program.mismatch(v.optString("title"),season,ep))return false;
         String t=" "+Library.normalize(v.optString("title"))+" ";
         if(season<=0&&year>0&&YEAR.matcher(t).find()&&!title(t,""+year))return false;
         return publisher(v)&&!restricted(v)&&!differentEpisode(v,season,ep)&&

@@ -17,7 +17,7 @@ final class Sources {
         box.setHint("https://example.org/videos.json");
         box.setText(prefs.getString(ProviderHub.KEY,""));
         AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Провайдеры видео")
-            .setMessage("До четырёх HTTPS-адресов JSON, каждый с новой строки. При запуске видео провайдер получит указанные в адресе параметры {kp}, {imdb}, {type}, {season}, {ep}. Чтобы отключить, очистите список.")
+            .setMessage("До четырёх HTTPS-адресов JSON или M3U, каждый с новой строки. При запуске видео провайдер получит указанные в адресе параметры {kp}, {imdb}, {type}, {season}, {ep}. Чтобы отключить, очистите список.")
             .setView(box).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             List<String> list;
@@ -60,7 +60,7 @@ final class Sources {
         SharedPreferences sp=settings(a);
         EditText field=new EditText(a);field.setSingleLine(true);field.setHint("https://…/sources.json");field.setInputType(17);field.setText(sp.getString("feed7address",""));
         AlertDialog d=new AlertDialog.Builder(a).setTitle("Список источников").setView(field)
-            .setMessage("Введи адрес своего JSON-списка. «Кадр» проверит записи и заменит предыдущий список в этом профиле. Личные ссылки сохранятся. Подключай только доверенные списки.")
+            .setMessage("Введи HTTPS-адрес списка JSON или M3U. «Кадр» проверит записи и заменит предыдущий список в этом профиле. Личные ссылки сохранятся. Подключай только доверенные списки.")
             .setPositiveButton("Обновить",null).setNegativeButton("Отмена",null)
             .setNeutralButton("Удалить список",(z,w)->replace(sp,"",Collections.emptyMap(),Collections.emptyMap())).create();
         d.show();d.getButton(-1).setOnClickListener(v->{
@@ -71,7 +71,7 @@ final class Sources {
             v.setEnabled(false);field.setEnabled(false);
             io.execute(()->{
                 try{
-                    JSONArray links=SourceCatalog.read(new JSONObject(Finder.fetch(url,2000000)));
+                    JSONArray links=SourceCatalog.parse(Finder.fetch(url,2000000));
                     if(links.length()>5000||links.length()==0)throw new Exception();
                     Map<String,JSONArray> groups=new HashMap<>();Map<String,String> out=new HashMap<>();Map<String,Integer> scores=new HashMap<>();
                     for(int i=0;i<links.length();i++){

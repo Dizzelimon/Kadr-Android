@@ -137,7 +137,7 @@ public final class CloudActivity extends Activity {
                 cloud.state.edit().remove("project").remove("packProject").remove("packVersion").remove("packs").remove("api").remove(Feed.KEY).remove("checked").commit();home();
             }));
         }
-        LinearLayout version=box("Версия 8.0.0 · Alpha 8","Обновления приложения публикуются в GitHub Releases.");
+        LinearLayout version=box("Версия 8.0.0 · Alpha 10","Обновления приложения публикуются в GitHub Releases.");
         action(version,"Проверить обновления",false,()->run(()->{String tag=CloudApi.release();return tag.isEmpty()?"Новых версий нет":"Доступна "+tag;},null));
         action(version,"Открыть GitHub Releases",false,()->open(CloudApi.REPO+"/latest"));
     }

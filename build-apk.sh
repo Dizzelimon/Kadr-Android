@@ -6,7 +6,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}
 platform=${KADR_ANDROID_JAR:-"$sdk/platforms/android-35/android.jar"}
 tools=${KADR_BUILD_TOOLS:-"$sdk/build-tools/35.0.0"}
-output=${1:-"$PWD/Kadr-8.0.0-alpha8.apk"}
+output=${1:-"$PWD/Kadr-8.0.0-alpha10.apk"}
 : "${KADR_KEYSTORE:?Set KADR_KEYSTORE to the signing keystore path}"
 : "${KADR_SIGNING_PASSWORD:?Set KADR_SIGNING_PASSWORD in the environment}"
 : "${KADR_KEY_ALIAS:=kadr}"
@@ -33,7 +33,7 @@ if [ "${KADR_SIDE_BY_SIDE:-0}" = "1" ]; then
 fi
 "$tools/aapt2" compile --dir "$src/res" -o "$work/res.zip"
 "$tools/aapt2" link -I "$platform" --manifest "$manifest" \
-    --java "$work/gen" -A "$assets" -0 mp4 -o "$work/app.apk" "$work/res.zip"
+    --java "$work/gen" --extra-packages androidx.media3.exoplayer -A "$assets" -0 mp4 -o "$work/app.apk" "$work/res.zip"
 find "$src/java" "$work/gen" -name '*.java' -print0 |
     xargs -0 javac -Xlint:-options --release 8 -classpath "$platform:$(printf '%s:' "$PWD"/libs/*.jar)" -d "$work/classes"
 find "$work/classes" -name '*.class' -print0 |

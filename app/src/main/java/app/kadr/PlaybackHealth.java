@@ -13,11 +13,47 @@ final class PlaybackHealth {
             observed=received.get();until=now+(retry?37000:65000);
         }
         void bytes(int n){if(n>0)received.addAndGet(n);}
-        long extend(long now){
+        long extend(long now){return extend(now,false);}
+        long extend(long now,boolean parsing){
             long total=received.get();
             if(now>=until||total-observed<65536)return 0;
+            long chunk=total-observed;
             observed=total;
-            return Math.min(15000,until-now);
+            // A large MP4 index can occupy the extractor without further HTTP reads.
+            return Math.min(parsing&&chunk>=262144?47000:15000,until-now);
+        }
+    }
+    static long[] range(String header,long position,long count){
+        if(header==null||header.length()>90||position<0||count<=0)return null;
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)bytes ([0-9]+)-([0-9]+)/([0-9]+)").matcher(header.trim());
+        if(!m.matches())return null;
+        try{
+            long first=Long.parseLong(m.group(1)),last=Long.parseLong(m.group(2)),total=Long.parseLong(m.group(3));
+            if(first!=position||last<first||last>=total||last-first>=count)return null;
+            return new long[]{last+1,total};
+        }catch(NumberFormatException e){return null;}
+    }
+    static boolean online(String url){return url!=null&&url.startsWith("https://");}
+    static long deadline(long original,boolean backup){return backup?Math.min(8000,original):original;}
+    // A single transient server failure need not discard an otherwise playable link.
+    static boolean retryServer(int code,int errors,java.util.Map<String,java.util.List<String>> headers){
+        if(errors!=1||(code!=502&&code!=503&&code!=504))return false;
+        if(headers!=null)for(String header:headers.keySet())if("Retry-After".equalsIgnoreCase(header))return false;
+        return true;
+    }
+    static final long DUB_WAIT=1400, SEARCH_HEAD_START=1100;
+    // An advancing clock alone is insufficient if the decoder has stopped rendering.
+    static final class Progress {
+        private long since=-1;
+        private int lastPosition=-1,lastFrames=-1;
+        void reset(){since=-1;lastFrames=-1;lastPosition=-1;}
+        boolean stalled(long now,int position,int frames,boolean expected,boolean backup){
+            if(!expected){reset();return false;}
+            if(since<0||position<lastPosition||frames<lastFrames||
+                    (position>lastPosition&&(frames<0||frames>lastFrames))){
+                since=now;lastPosition=position;lastFrames=frames;
+            }
+            return now-since>=(backup?9000:20000);
         }
     }
     static final String PREFIX="health87.";

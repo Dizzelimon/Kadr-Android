@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.kadr.mobile"
-    android:versionCode="807" android:versionName="8.0.0-alpha8">
+    android:versionCode="809" android:versionName="8.0.0-alpha10">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
